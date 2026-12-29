@@ -1,0 +1,189 @@
+name: Verify Folio distribution files
+run-name: Prepare Folio v1.16.1 downloads
+on:
+  push:
+    branches: [distribution]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: folio-delivery
+  cancel-in-progress: false
+
+jobs:
+  release-files:
+    if: >-
+      github.repository == 'giver4uu/folio-releases' && github.repository_id == '1516150306' &&
+      !github.event.repository.private && github.ref == 'refs/heads/distribution' &&
+      !github.event.deleted && !github.event.forced && github.actor_id == '127493776' &&
+      github.triggering_actor == 'giver4uu'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Verify all files before attaching to the draft
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          """One release, fixed distribution files. The hosted job has access only to this public draft."""
+          import base64
+          import hashlib
+          import http.client
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          import urllib.parse
+
+          REPOSITORY = "giver4uu/folio-releases"
+          REF = "6ff41ec0dd2e72ebca40e913864ede120eba8a99"
+          TAG = "v1.16.1"
+          DRAFT = 501961706
+          NOTES_HASH = "39f67bbf0f5c3e3f97cd89cd92cbe24020e846bceee263a1b8189549a631e7f9"
+          EXPECTED = {
+              "Folio-mac-universal.zip.sig": [
+                  64,
+                  "sha256:7d0dc7995ef92be722260bed78f9907b3fa038ee2e176bd8a0588c7e909dcf28"
+              ],
+              "Folio-mac-universal.dmg.sha256": [
+                  90,
+                  "sha256:b05697f49c3e37973cd8f758f6bc7ecbe60543cd35ec49a8b795e83996a14a45"
+              ],
+              "Folio-mac-universal.zip.sha256": [
+                  90,
+                  "sha256:c433fd4826dff77153d1a674168995d78965dee1dcef88adb4bf85f9476ce555"
+              ],
+              "Folio-update.json": [
+                  1295,
+                  "sha256:d45590438b17f55327375108c3cbade5e50e2aeceb4e73da56f1c1a7aceafb5b"
+              ],
+              "Folio-mac-universal.zip": [
+                  482415133,
+                  "sha256:aa5f0ee5bac5c02b8e9decc38221cb4a242ba5d71a8fbd63bba0c0f825a7934d"
+              ],
+              "Folio-mac-universal.dmg": [
+                  524359179,
+                  "sha256:dd1e67a47396d0d2250b2db9c138eccb9fe9a9815cb9dc89f0d77c6577500ec8"
+              ]
+          }
+          ENDPOINT = "repos/" + REPOSITORY + "/releases/" + str(DRAFT)
+          KEY = os.environ["GITHUB_RUN_ID"] + "." + os.environ["GITHUB_RUN_ATTEMPT"]
+          MARK = "\n\n<!-- Folio transfer " + KEY + " "
+          TOKEN = os.environ.pop("GH_TOKEN")
+
+
+          def check(ok):
+              if not ok:
+                  raise ValueError("validation")
+
+
+          def command(*args, data=None, github=False):
+              children = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "LANG": "C.UTF-8"}
+              if github:
+                  children.update(GH_TOKEN=TOKEN, GH_HOST="github.com", GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1")
+              return subprocess.run(args, input=data, timeout=600, capture_output=True, env=children, check=True).stdout
+
+
+          def draft(body=None):
+              if body is None:
+                  obj = json.loads(command("gh", "api", ENDPOINT, github=True))
+              else:
+                  obj = json.loads(command("gh", "api", ENDPOINT, "--method", "PATCH", "--input", "-",
+                                           data=json.dumps({"body":body}).encode(), github=True))
+              check(obj["draft"] and not obj["prerelease"] and obj["tag_name"] == TAG and obj["target_commitish"] == REF)
+              check(obj["id"] == DRAFT and obj["author"]["id"] == 127493776 and obj["name"] == "Folio 1.16.1")
+              return obj
+
+
+          def already_present(obj):
+              present = set()
+              for asset in obj["assets"]:
+                  name = asset["name"]
+                  check(name not in present and name in EXPECTED and asset["state"] == "uploaded")
+                  check([asset["size"], asset["digest"]] == EXPECTED[name])
+                  present.add(name)
+              return present
+
+
+          def obtain(dest, location, size, digest):
+              url = urllib.parse.urlsplit(location)
+              check(url.scheme == "https" and url.netloc == "release-assets.githubusercontent.com")
+              check(url.path.startswith("/") and url.query and not url.fragment)
+              conn = http.client.HTTPSConnection("release-assets.githubusercontent.com", timeout=90)
+              try:
+                  conn.request("GET", url.path + "?" + url.query, headers={"Accept-Encoding":"identity"})
+                  reply = conn.getresponse()
+                  check(reply.status == 200 and int(reply.getheader("Content-Length")) == size)
+                  hasher = hashlib.sha256()
+                  total = 0
+                  with dest.open("xb") as output:
+                      while block := reply.read(1048576):
+                          total += len(block)
+                          check(total <= size)
+                          hasher.update(block)
+                          output.write(block)
+                  check(total == size and "sha256:" + hasher.hexdigest() == digest)
+              finally:
+                  conn.close()
+
+
+          def receive(root):
+              start = draft()
+              notes = start["body"]
+              check(hashlib.sha256(notes.encode()).hexdigest() == NOTES_HASH)
+              existing = already_present(start)
+              if existing == set(EXPECTED):
+                  return
+              key = root / "temporary.key"
+              cert = root / "temporary.crt"
+              command("openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
+                      "-subj", "/CN=Folio release transfer", "-keyout", key, "-out", cert)
+              offer = notes + MARK + "ready " + base64.b64encode(cert.read_bytes()).decode() + " -->"
+              prefix = notes + MARK + "data "
+              try:
+                  check(draft(offer)["body"] == offer)
+                  print("Waiting for the authorized set of six files.", flush=True)
+                  for _ in range(95):
+                      time.sleep(6)
+                      status = draft()["body"]
+                      if status == offer:
+                          continue
+                      check(status.startswith(prefix) and status.endswith(" -->") and len(status) < 32000)
+                      blob = base64.b64decode(status[len(prefix):-4], validate=True)
+                      incoming = json.loads(command("openssl", "cms", "-decrypt", "-binary", "-inform", "DER",
+                                                    "-recip", cert, "-inkey", key, data=blob))
+                      check(incoming["job"] == KEY and set(incoming["files"]) == set(EXPECTED))
+                      break
+                  else:
+                      raise TimeoutError()
+              finally:
+                  key.unlink(missing_ok=True)
+                  current = draft()["body"]
+                  if current == offer or current.startswith(prefix):
+                      check(draft(notes)["body"] == notes)
+              missing = []
+              for name, (size, digest) in EXPECTED.items():
+                  if name not in existing:
+                      obtain(root / name, incoming["files"][name], size, digest)
+                      missing.append(root / name)
+                      print("Verified", name, size, flush=True)
+              check(draft()["body"] == notes and already_present(draft()) == existing)
+              command("gh", "release", "upload", TAG, *missing, "--repo", REPOSITORY, github=True)
+              final = draft()
+              check(already_present(final) == set(EXPECTED) and final["body"] == notes)
+              print("Six verified files in draft. Publishing requires a separate release check.", flush=True)
+
+
+          if __name__ == "__main__":
+              os.umask(0o077)
+              try:
+                  with tempfile.TemporaryDirectory() as t:
+                      receive(Path(t))
+              except Exception as exc:
+                  # Temporary download links and server responses must never enter a public log.
+                  sys.exit("Release transfer stopped. " + type(exc).__name__ + " at step " +
+                           str(__import__("traceback").extract_tb(exc.__traceback__)[-1].lineno))
