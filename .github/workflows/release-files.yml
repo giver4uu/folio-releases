@@ -93,7 +93,7 @@ jobs:
                   obj = json.loads(command("gh", "api", ENDPOINT, github=True))
               else:
                   obj = json.loads(command("gh", "api", ENDPOINT, "--method", "PATCH", "--input", "-",
-                                           data=json.dumps({"body":body}).encode(), github=True))
+                                           data=json.dumps({"body":body, "tag_name":TAG, "target_commitish":REF, "draft":True}).encode(), github=True))
               check(obj["draft"] and not obj["prerelease"] and obj["tag_name"] == TAG and obj["target_commitish"] == REF)
               check(obj["id"] == DRAFT and obj["author"]["id"] == 127493776 and obj["name"] == "Folio 1.16.1")
               return obj
@@ -186,4 +186,4 @@ jobs:
               except Exception as exc:
                   # Temporary download links and server responses must never enter a public log.
                   sys.exit("Release transfer stopped. " + type(exc).__name__ + " at step " +
-                           str(__import__("traceback").extract_tb(exc.__traceback__)[-1].lineno))
+                           str([t.lineno for t in __import__("traceback").extract_tb(exc.__traceback__)]))
