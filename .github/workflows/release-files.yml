@@ -1,5 +1,5 @@
 name: Verify Folio distribution files
-run-name: Prepare Folio v1.16.2 downloads
+run-name: Prepare Folio v1.16.3 downloads
 on:
   push:
     branches: [distribution]
@@ -41,10 +41,10 @@ jobs:
 
           REPOSITORY = "giver4uu/folio-releases"
           REF = "6ff41ec0dd2e72ebca40e913864ede120eba8a99"
-          TAG = "v1.16.2"
-          DRAFT = 502056089
-          NOTES_HASH = "3c58b1e221dae55c3768b8269a54657897102c9ca4c4d4ba67bf24d71cff47cd"
-          EXPECTED = {"Folio-mac-universal.dmg": [524303156, "sha256:1b6a26887b96685890d4205faaf310a3f9b70f17f44f4f51b874d16d30c28e15"], "Folio-mac-universal.dmg.sha256": [90, "sha256:fad4dd4c73ae2cfeaf5dc8f276cb83986141c30691c03ae176cd347975947bea"], "Folio-mac-universal.zip": [482347676, "sha256:f618adc77d192bc8f99651508b8eeea9ea954d9a798d84ba0ef48c149c27ab84"], "Folio-mac-universal.zip.sha256": [90, "sha256:95bce71c4f2f4ff384fe320b363dd06b585ec430d1973142e04830eb61842bef"], "Folio-mac-universal.zip.sig": [64, "sha256:2fe66b89ed431b2a1799e0a1c068fbd2b7c6eb9143fbee210b0d259cf59fed27"], "Folio-update.json": [1324, "sha256:30f84b0f8b530d0ffa39a89353b217ddcbb2909e356dbd6b78985fdd2d2bfc12"]}
+          TAG = "v1.16.3"
+          DRAFT = 502427216
+          NOTES_HASH = "a3bb24e78aa43a833480e1e9450ef9feb433444b94bdd9f4e4fe2f568faefac2"
+          EXPECTED = {"Folio-mac-universal.dmg": [524302493, "sha256:05d9c0b7da3de262bd610e0ea11ba8b80256ad9264b7dd1ca0d151051b8ef786"], "Folio-mac-universal.dmg.sha256": [90, "sha256:a77e0f453fb47724a8fa0ad25ff11e0bedb7f094bf10f8cf1778d8c1b1b938af"], "Folio-mac-universal.zip": [482347484, "sha256:87601ed776c3d03d1028c8d376430c8a5dd4c2d731a03e3d64699f687ba1266b"], "Folio-mac-universal.zip.sha256": [90, "sha256:6192e9a4bae4153f19e2e7f56d88471dc2bfd42a8debe0fc7096d020caf85a28"], "Folio-mac-universal.zip.sig": [64, "sha256:a0484ca57c2077a07202ee07532490eca6d04ffe931f8e27887f5e9c95eea923"], "Folio-update.json": [1407, "sha256:84f94bf146d0054deab86945d9aaa78df33598b6d564f4a0f510b7b12aaed162"]}
           ENDPOINT = "repos/" + REPOSITORY + "/releases/" + str(DRAFT)
           KEY = os.environ["GITHUB_RUN_ID"] + "." + os.environ["GITHUB_RUN_ATTEMPT"]
           MARK = "\n\n<!-- Folio transfer " + KEY + " "
@@ -70,7 +70,7 @@ jobs:
                   obj = json.loads(command("gh", "api", ENDPOINT, "--method", "PATCH", "--input", "-",
                                            data=json.dumps({"body":body, "tag_name":TAG, "target_commitish":REF, "draft":True}).encode(), github=True))
               check(obj["draft"] and not obj["prerelease"] and obj["tag_name"] == TAG and obj["target_commitish"] == REF)
-              check(obj["id"] == DRAFT and obj["author"]["id"] == 127493776 and obj["name"] == "Folio 1.16.2")
+              check(obj["id"] == DRAFT and obj["author"]["id"] == 127493776 and obj["name"] == "Folio 1.16.3")
               return obj
 
 
